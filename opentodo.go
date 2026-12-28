@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -72,6 +74,7 @@ type otClient struct {
 	base  string
 	token string
 	http  *http.Client
+	sleep func(time.Duration)
 
 	mu          sync.Mutex
 	labelByID   map[string]string
@@ -83,16 +86,49 @@ func newOTClient(base, token string) *otClient {
 		base:  strings.TrimRight(base, "/"),
 		token: token,
 		http:  &http.Client{Timeout: 30 * time.Second},
+		sleep: time.Sleep,
 	}
 }
 
+const (
+	otAttempts     = 3
+	otMaxRetryWait = 2 * time.Minute
+)
+
+type otRetryable struct {
+	error
+	after time.Duration
+}
+
 func (c *otClient) do(method, path string, in, out any) error {
-	var body io.Reader
+	var raw []byte
 	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
+		var err error
+		if raw, err = json.Marshal(in); err != nil {
 			return err
 		}
+	}
+	for attempt := 1; ; attempt++ {
+		err := c.send(method, path, raw, out)
+		var retry otRetryable
+		if !errors.As(err, &retry) {
+			return err
+		}
+		if attempt == otAttempts {
+			return retry.error
+		}
+		wait := retry.after
+		if wait == 0 {
+			wait = time.Second << (attempt - 1)
+		}
+		logger.Warn("Retrying", "request", method+" "+path, "wait", wait, "error", retry.error)
+		c.sleep(wait)
+	}
+}
+
+func (c *otClient) send(method, path string, raw []byte, out any) error {
+	var body io.Reader
+	if raw != nil {
 		body = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequest(method, c.base+"/api/v1/"+path, body)
@@ -101,17 +137,33 @@ func (c *otClient) do(method, path string, in, out any) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
-	if in != nil {
+	if raw != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	repeatable := method != http.MethodPost
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if repeatable {
+			return otRetryable{error: err}
+		}
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("%s %s: %s %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
+		err := fmt.Errorf("%s %s: %s %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
+		switch resp.StatusCode {
+		case http.StatusTooManyRequests:
+			seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			if after := time.Duration(seconds) * time.Second; after <= otMaxRetryWait {
+				return otRetryable{error: err, after: after}
+			}
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			if repeatable {
+				return otRetryable{error: err}
+			}
+		}
+		return err
 	}
 	if out == nil {
 		return nil
