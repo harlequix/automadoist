@@ -264,6 +264,6 @@ func main() {
 	err := app.Run(os.Args)
 	if err != nil {
 		logger.Error("Error", "error", err)
-
+		os.Exit(1)
 	}
 }

@@ -1,9 +1,27 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
+	"os"
+	"os/exec"
 	"testing"
 )
+
+func TestMainExitsWithStatusOneWhenACommandFails(t *testing.T) {
+	if os.Getenv("AUTOMADOIST_TEST_MAIN") == "1" {
+		os.Args = []string{"automadoist", "--config", "/nonexistent/config.yaml", "next_items"}
+		main()
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMainExitsWithStatusOneWhenACommandFails$")
+	cmd.Env = append(os.Environ(), "AUTOMADOIST_TEST_MAIN=1")
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("automadoist ended with %v, want exit status 1", err)
+	}
+}
 
 func TestParseLevel(t *testing.T) {
 	tests := []struct {
