@@ -1,5 +1,7 @@
 automadoist
 config.yaml
+config.*.yaml
+!config.example.yaml
 .dockerignore
 .env
 .claude/

@@ -18,6 +18,8 @@ import (
 
 type config struct {
 	Token         string            `koanf:"token"`
+	Target        string            `koanf:"target"`
+	OpenTodo      OpenTodoConfig    `koanf:"opentodo"`
 	NextItems     NextItemsConfig   `koanf:"next_items"`
 	ReviewsConfig ReviewsConfig     `koanf:"reviews"`
 	DefaultTags   DefaultTagsConfig `koanf:"default_tags"`
@@ -26,6 +28,18 @@ type config struct {
 func (c config) Verify() error {
 	if c.Token == "" {
 		return fmt.Errorf("token is required")
+	}
+	switch c.Target {
+	case "", "todoist":
+	case "opentodo":
+		if c.OpenTodo.URL == "" {
+			return fmt.Errorf("opentodo.url is required for target opentodo")
+		}
+		if c.OpenTodo.View == "" {
+			return fmt.Errorf("opentodo.view must not be empty")
+		}
+	default:
+		return fmt.Errorf("target must be todoist or opentodo, got %q", c.Target)
 	}
 	if err := c.NextItems.verify(); err != nil {
 		return fmt.Errorf("next_items: %w", err)
@@ -76,6 +90,8 @@ func init() {
 
 var defaultConfig = config{
 	Token:         "",
+	Target:        "todoist",
+	OpenTodo:      OpenTodoConfig{View: "automadoist", SequentialPattern: `!\s*$`},
 	NextItems:     defaultNextItemsConfig(),
 	ReviewsConfig: defaultReviewsConfig(NextItemsConfig{}),
 }
@@ -153,6 +169,11 @@ func main() {
 				Usage:   "Todoist API token",
 				Value:   "",
 			},
+			&cli.BoolFlag{
+				Name:  "dry-run",
+				Usage: "With target opentodo: read and plan, but change no task",
+				Value: false,
+			},
 			&cli.StringFlag{
 				Name:    "log-level",
 				Aliases: []string{"l"},
@@ -170,6 +191,13 @@ func main() {
 						return err
 					}
 					logger.Debug("loaded and verified config", "config", cfg)
+					if cfg.Target == "opentodo" {
+						s := otStoreFor(c, cfg)
+						if err := otMakeSequential(s, cfg.OpenTodo.SequentialPattern); err != nil {
+							return err
+						}
+						return otNextItems(s, cfg.NextItems, cfg.OpenTodo.View, time.Now().Format(time.DateOnly))
+					}
 					client := godoist.NewTodoist(cfg.Token)
 					if err := client.Sync(); err != nil {
 						return err
@@ -191,6 +219,9 @@ func main() {
 					if err != nil {
 						return err
 					}
+					if cfg.Target == "opentodo" {
+						return otDefaultTagsCommand(otStoreFor(c, cfg), cfg.DefaultTags)
+					}
 					client := godoist.NewTodoist(cfg.Token)
 					if err := client.Sync(); err != nil {
 						return err
@@ -207,12 +238,15 @@ func main() {
 						return err
 					}
 					logger.Debug("loaded and verified config", "config", cfg)
+					if cfg.ReviewsConfig.NextItemsConfig.EntryPoint == "" {
+						cfg.ReviewsConfig.NextItemsConfig = cfg.NextItems
+					}
+					if cfg.Target == "opentodo" {
+						return otReviews(otStoreFor(c, cfg), cfg.ReviewsConfig, cfg.OpenTodo.View, time.Now().Format(time.DateOnly))
+					}
 					client := godoist.NewTodoist(cfg.Token)
 					if err := client.Sync(); err != nil {
 						return err
-					}
-					if cfg.ReviewsConfig.NextItemsConfig.EntryPoint == "" {
-						cfg.ReviewsConfig.NextItemsConfig = cfg.NextItems
 					}
 					reviews(client, cfg.ReviewsConfig)
 					if err := client.Commit(); err != nil {

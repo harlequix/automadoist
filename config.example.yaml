@@ -6,6 +6,14 @@
 # Can also be set via GODOIST_TOKEN env var.
 token: "your-todoist-api-token"
 
+# todoist (default) or opentodo, which takes a full-access OpenTodo token.
+target: "todoist"
+
+opentodo:
+  url: "https://todo.example.com"
+  view: "automadoist"
+  sequential_pattern: '!\s*$'
+
 # Configuration for the "next_items" command.
 # Traverses your project tree and labels actionable leaf tasks.
 next_items:

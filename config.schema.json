@@ -7,8 +7,35 @@
   "properties": {
     "token": {
       "type": "string",
-      "description": "Todoist API token. Can also be set via GODOIST_TOKEN env var.",
+      "description": "Todoist API token, or a full-access OpenTodo API token for target opentodo. Can also be set via GODOIST_TOKEN env var.",
       "minLength": 1
+    },
+    "target": {
+      "type": "string",
+      "enum": ["todoist", "opentodo"],
+      "default": "todoist",
+      "description": "Task manager to work on"
+    },
+    "opentodo": {
+      "type": "object",
+      "description": "Settings for target opentodo",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Base URL of the OpenTodo server"
+        },
+        "view": {
+          "type": "string",
+          "description": "Saved view automadoist creates and reads, ##\"<entry_point>\" & available",
+          "default": "automadoist"
+        },
+        "sequential_pattern": {
+          "type": "string",
+          "description": "Tasks with subtasks whose title matches this regex are set to one at a time before next_items runs. Empty turns it off.",
+          "default": "!\\s*$"
+        }
+      },
+      "additionalProperties": false
     },
     "next_items": {
       "type": "object",

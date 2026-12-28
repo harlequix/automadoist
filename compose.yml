@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: --config /config.yaml --debug next_items 
+    command: --config /config.yaml --debug next_items && /automadoist --config /config.yaml --debug reviews
     volumes:
       - ./config.yaml:/config.yaml
     env_file:
@@ -14,7 +14,7 @@ services:
       context: .
       dockerfile: Dockerfile.cron
     environment:
-      - CRON_TODOIST=*/15 * * * * /automadoist --config /config.yaml --debug next_items 
+      - CRON_TODOIST=*/15 * * * * /automadoist --config /config.yaml --debug next_items && /automadoist --config /config.yaml --debug reviews
       - GODOIST_TOKEN=${GODOIST_TOKEN}
     volumes:
       - ./config.yaml:/config.yaml
