@@ -329,9 +329,10 @@ func otNextItems(s otStore, cfg NextItemsConfig, view, today string) error {
 			}
 		}
 		retained := []string{}
-		ignore := toSet(cfg.IgnoreLabels)
+		managed := toSet(cfg.ManagedLabels)
+		context := toSet(cfg.ContextLabels)
 		for _, l := range t.Labels {
-			if ignore[l] {
+			if !managed[l] && !context[l] {
 				retained = append(retained, l)
 			}
 		}

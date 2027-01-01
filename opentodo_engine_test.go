@@ -235,6 +235,27 @@ func TestOTNextItemsLabelsActionableTasksAndPrunesTheRest(t *testing.T) {
 	}
 }
 
+func TestOTNextItemsPruneKeepsLabelsItDoesNotManage(t *testing.T) {
+	f, c := newFakeServer(t)
+	seedTree(f)
+	f.lists["labels"] = append(f.lists["labels"], map[string]any{"id": "lq1", "name": "q1"})
+	loses := task("loses", "old step", "p2", otDefaultPriority, "lnext", "luni", "lwait", "lq1")
+	f.lists["tasks"] = []map[string]any{loses}
+
+	cfg := NextItemsConfig{
+		EntryPoint: "projects", ManagedLabels: []string{"next"},
+		IgnoreLabels: []string{"waiting", "review"}, Prune: true,
+		ContextLabels: []string{"uni", "home"},
+	}
+	if err := otNextItems(c, cfg, "automadoist", "2026-12-18"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := labelNames(f, "loses"); !reflect.DeepEqual(got, []string{"q1", "waiting"}) {
+		t.Errorf("loses labels = %v, want [q1 waiting]: only next and context labels go", got)
+	}
+}
+
 func TestOTNextItemsWithoutPruneKeepsStaleLabels(t *testing.T) {
 	f, c := newFakeServer(t)
 	seedTree(f)
