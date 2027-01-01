@@ -256,6 +256,30 @@ func TestOTNextItemsPruneKeepsLabelsItDoesNotManage(t *testing.T) {
 	}
 }
 
+func TestOTNextItemsRestoresRenamedContextLabels(t *testing.T) {
+	f, c := newFakeServer(t)
+	seedTree(f)
+	f.lists["labels"] = append(f.lists["labels"],
+		map[string]any{"id": "lathome", "name": "@home"},
+		map[string]any{"id": "lerrand", "name": "errand"})
+	back := task("back", "resumed", "p2", 4)
+	f.lists["tasks"] = []map[string]any{back}
+	f.lists["comments"] = []map[string]any{{"id": "c1", "task_id": "back", "body": `[CONTEXT] {"labels":["home","errand"],"priority":3}`}}
+	f.viewHits["*"] = []map[string]any{back}
+
+	cfg := NextItemsConfig{
+		EntryPoint: "projects", ManagedLabels: []string{"next"},
+		ContextLabels: []string{"@uni", "@home"},
+	}
+	if err := otNextItems(c, cfg, "automadoist", "2026-12-18"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := labelNames(f, "back"); !reflect.DeepEqual(got, []string{"@home", "errand", "next"}) {
+		t.Errorf("back labels = %v, want [@home errand next]: a saved home comes back as @home", got)
+	}
+}
+
 func TestOTNextItemsWithoutPruneKeepsStaleLabels(t *testing.T) {
 	f, c := newFakeServer(t)
 	seedTree(f)

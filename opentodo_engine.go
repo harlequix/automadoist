@@ -354,7 +354,11 @@ func otNextItems(s otStore, cfg NextItemsConfig, view, today string) error {
 			errs.add(err, "restore context", t)
 		}
 		if saved != nil {
+			known := toSet(cfg.ContextLabels)
 			for _, l := range saved.Labels {
+				if !known[l] && known["@"+l] {
+					l = "@" + l
+				}
 				labels[l] = true
 			}
 			errs.add(s.SetLabels(t.ID, otSortedLabels(labels)), "update labels", t)
