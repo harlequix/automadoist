@@ -433,7 +433,7 @@ func otReviews(s otStore, cfg ReviewsConfig, view, today string) error {
 	}
 	var remove []otTask
 	for _, t := range open {
-		if !(cfg.Purge || (cfg.Clean && inTree[t.ProjectID])) {
+		if !cfg.Purge && (!cfg.Clean || !inTree[t.ProjectID]) {
 			continue
 		}
 		if otHasAny(t, []string{cfg.Label}) && !isReview[t.ID] {
