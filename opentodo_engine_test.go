@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"reflect"
 	"sort"
 	"strings"
@@ -277,6 +278,86 @@ func TestOTNextItemsRestoresRenamedContextLabels(t *testing.T) {
 
 	if got := labelNames(f, "back"); !reflect.DeepEqual(got, []string{"@home", "errand", "next"}) {
 		t.Errorf("back labels = %v, want [@home errand next]: a saved home comes back as @home", got)
+	}
+}
+
+type brokenStore struct {
+	otStore
+	priorityErr error
+	labelsErr   error
+	commentsErr error
+}
+
+func (s brokenStore) Comments(taskID string) ([]otComment, error) {
+	if s.commentsErr != nil {
+		return nil, s.commentsErr
+	}
+	return s.otStore.Comments(taskID)
+}
+
+func (s brokenStore) SetPriority(taskID string, priority int) error {
+	if s.priorityErr != nil {
+		return s.priorityErr
+	}
+	return s.otStore.SetPriority(taskID, priority)
+}
+
+func (s brokenStore) SetLabels(taskID string, names []string) error {
+	if s.labelsErr != nil {
+		return s.labelsErr
+	}
+	return s.otStore.SetLabels(taskID, names)
+}
+
+func TestOTNextItemsFinishesAnInterruptedAddition(t *testing.T) {
+	refused := errors.New("refused")
+	savedHome := `[CONTEXT] {"labels":["home"],"priority":3}`
+	tests := []struct {
+		name         string
+		context      string
+		broken       brokenStore
+		wantLabels   []string
+		wantPriority int
+	}{
+		{"new task, priority fails", "", brokenStore{priorityErr: refused}, []string{"next", "uni"}, 1},
+		{"new task, labels fail", "", brokenStore{labelsErr: refused}, []string{"next", "uni"}, 1},
+		{"saved context, priority fails", savedHome, brokenStore{priorityErr: refused}, []string{"home", "next"}, 2},
+		{"saved context, labels fail", savedHome, brokenStore{labelsErr: refused}, []string{"home", "next"}, 2},
+		{"saved context, reading it fails", savedHome, brokenStore{commentsErr: refused}, []string{"home", "next"}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, c := newFakeServer(t)
+			seedTree(f)
+			gains := task("gains", "read paper", "p2", 4)
+			f.lists["tasks"] = []map[string]any{gains}
+			f.viewHits["*"] = []map[string]any{gains}
+			if tt.context != "" {
+				f.lists["comments"] = []map[string]any{{"id": "c1", "task_id": "gains", "body": tt.context}}
+			}
+			cfg := NextItemsConfig{
+				EntryPoint: "projects", ManagedLabels: []string{"next"},
+				ColorPriority: map[string]int{"salmon": 4}, ContextLabels: []string{"uni", "home"},
+			}
+
+			tt.broken.otStore = c
+			if err := otNextItems(tt.broken, cfg, "automadoist", "2026-12-18"); !errors.Is(err, refused) {
+				t.Fatalf("interrupted run error = %v, want %v", err, refused)
+			}
+			if err := otNextItems(c, cfg, "automadoist", "2026-12-18"); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := labelNames(f, "gains"); !reflect.DeepEqual(got, tt.wantLabels) {
+				t.Errorf("labels after the next run = %v, want %v", got, tt.wantLabels)
+			}
+			if got := priorityOf(f, "gains"); got != tt.wantPriority {
+				t.Errorf("priority after the next run = %d, want %d", got, tt.wantPriority)
+			}
+			if got := commentsOf(f, "gains"); len(got) != 0 {
+				t.Errorf("comments after the next run = %v, want none", got)
+			}
+		})
 	}
 }
 

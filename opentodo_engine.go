@@ -351,7 +351,10 @@ func otNextItems(s otStore, cfg NextItemsConfig, view, today string) error {
 		if contextEnabled {
 			var err error
 			comment, saved, err = otFindContext(s, t.ID)
-			errs.add(err, "restore context", t)
+			if err != nil {
+				errs.add(err, "restore context", t)
+				return
+			}
 		}
 		if saved != nil {
 			known := toSet(cfg.ContextLabels)
@@ -361,20 +364,29 @@ func otNextItems(s otStore, cfg NextItemsConfig, view, today string) error {
 				}
 				labels[l] = true
 			}
-			errs.add(s.SetLabels(t.ID, otSortedLabels(labels)), "update labels", t)
-			errs.add(s.SetPriority(t.ID, saved.Priority), "update priority", t)
+			if err := s.SetPriority(t.ID, saved.Priority); err != nil {
+				errs.add(err, "update priority", t)
+				return
+			}
+			if err := s.SetLabels(t.ID, otSortedLabels(labels)); err != nil {
+				errs.add(err, "update labels", t)
+				return
+			}
 			errs.add(s.DeleteComment(comment.ID), "delete context", t)
 			return
 		}
 		for _, tag := range projectTags[t.ProjectID] {
 			labels[tag] = true
 		}
-		errs.add(s.SetLabels(t.ID, otSortedLabels(labels)), "update labels", t)
 		if t.Priority == otDefaultPriority {
 			if p, ok := otColorPriority(projectColor[t.ProjectID], cfg.ColorPriority); ok && p != t.Priority {
-				errs.add(s.SetPriority(t.ID, p), "update priority", t)
+				if err := s.SetPriority(t.ID, p); err != nil {
+					errs.add(err, "update priority", t)
+					return
+				}
 			}
 		}
+		errs.add(s.SetLabels(t.ID, otSortedLabels(labels)), "update labels", t)
 	})
 	logger.Info("Next items", "next", len(next), "added", len(additions), "removed", len(removals))
 	return errs.err()
