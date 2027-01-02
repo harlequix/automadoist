@@ -1,0 +1,30 @@
+name: Image
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: git.rust.cloud
+      IMAGE: git.rust.cloud/harlequix/automadoist
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Connect to BuildKit
+        run: docker buildx create --name ci --driver remote --use tcp://buildkitd:1234
+
+      - name: Test
+        run: docker buildx build --target run-test-stage .
+
+      - name: Log in
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+
+      - name: Build and push
+        run: docker buildx build --provenance=false --tag "$IMAGE:${GITHUB_REF_NAME#v}" --push .
